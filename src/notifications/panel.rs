@@ -10,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use windows::Win32::Graphics::DirectWrite::{DWRITE_TEXT_METRICS, IDWriteTextLayout};
 use windows::Win32::System::SystemInformation::GetTickCount64;
 
+use super::chime;
 use super::listener::{Listener, has_package_identity};
 use super::store::{NotifItem, NotifStore, is_muted, muted_with};
 use super::swipe::{Lift, Swipe};
@@ -35,6 +36,8 @@ const GLYPH_BELL: char = '\u{EA8F}';
 const GLYPH_CLOSE: char = '\u{E711}';
 const GLYPH_DOT: char = '\u{E91F}';
 const GLYPH_MUTE: char = '\u{E7ED}';
+const GLYPH_SOUND: char = '\u{E767}';
+const GLYPH_SILENT: char = '\u{E74F}';
 const GLYPH_UNFOLD: char = '\u{E70D}';
 const GLYPH_FOLD: char = '\u{E70E}';
 
@@ -47,6 +50,8 @@ pub enum NotifAction {
     Unfold(u32),
     /// Never pop up this item's app again.
     Mute(u32),
+    /// New ones make a sound, or don't.
+    Sound,
     /// Get the identity Windows asks for.
     SetUp,
 }
@@ -188,6 +193,8 @@ pub struct NotifPanel {
     unfolded: HashSet<u32>,
     /// The newest that came while the tab was closed: unfolded when it opens.
     newest: Option<u32>,
+    /// See `chime`.
+    sound: bool,
 }
 
 impl NotifPanel {
@@ -210,6 +217,7 @@ impl NotifPanel {
             cards: Vec::new(),
             unfolded: HashSet::new(),
             newest: None,
+            sound: chime::is_on(),
         }
     }
 
@@ -225,6 +233,9 @@ impl NotifPanel {
         let fresh = new_popups(&known, items, &ctx.cfg.notifications.muted_apps, self.primed, &|i| banners.contains(&i.id));
         if ctx.cfg.popups.notifications {
             self.popups.extend(fresh.iter().map(|i| PopupKind::Notification { app: i.app.clone(), title: i.title.clone(), body: i.body.clone(), aumid: i.aumid.clone() }));
+            if self.sound && !fresh.is_empty() {
+                chime::announce();
+            }
         }
         self.unread = unread_after(self.unread, fresh.len(), self.is_open);
         if !self.is_open && let Some(i) = fresh.iter().max_by_key(|i| (i.at_ms, i.id)) {
@@ -277,7 +288,13 @@ impl NotifPanel {
         p.text(title, RectF { w: tw + 2.0, ..r }, &t);
         let c = TextStyle { size: 12.0, color: theme.subtext, ..TextStyle::default() };
         p.text(&count.to_string(), RectF { x: r.x + (tw + 8.0).max(104.0), w: 40.0, ..r }, &c);
+        let sound = |p: &mut Painter, right: f32, hits: &mut Vec<HitRegion>| {
+            let b = RectF { x: right - r.h, w: r.h, ..r };
+            p.icon(if self.sound { GLYPH_SOUND } else { GLYPH_SILENT }, b, 13.0, theme.subtext);
+            hits.push(HitRegion { rect: b, action: Action::Notif(NotifAction::Sound), drag: false });
+        };
         if count == 0 {
+            sound(p, r.x + r.w, hits);
             return;
         }
         let armed = self.clear_armed.is_some_and(|t| tick_ms().saturating_sub(t) <= CLEAR_CONFIRM_MS);
@@ -292,6 +309,7 @@ impl NotifPanel {
         p.round_rect(b, r.h / 2.0, bg);
         p.text(label, b, &st);
         hits.push(HitRegion { rect: b, action: Action::Notif(NotifAction::DismissAll), drag: false });
+        sound(p, b.x - 6.0, hits);
     }
 
     /// How tall `it`'s card is, `w` wide.
@@ -444,6 +462,14 @@ impl Panel for NotifPanel {
                 let list = muted_with(&ctx.cfg.notifications.muted_apps, &app);
                 if let Err(e) = crate::settings::edit::save_key("notifications", "muted_apps", &crate::settings::edit::toml_array(&list)) {
                     crate::log::debug(&format!("mute failed: {e}"));
+                }
+            }
+            NotifAction::Sound => {
+                self.sound = !self.sound;
+                chime::set_on(self.sound);
+                // To hear what was chosen.
+                if self.sound {
+                    chime::play();
                 }
             }
             NotifAction::SetUp => {
@@ -644,6 +670,24 @@ mod tests {
             assert_eq!(h[0], ITEM_H, "nothing more to show");
             assert!(h[1] > ITEM_H + 40.0 && h[2] > ITEM_H + 40.0, "{h:?}");
         });
+    }
+
+    #[test]
+    fn the_sound_has_its_button_beside_clear_all_and_when_the_list_is_empty() {
+        for items in [vec![], vec![n(1, "Chat")]] {
+            let mut panel = panel_of(items);
+            painted(|p| {
+                let area = RectF { x: 0.0, y: 0.0, w: 480.0, h: 300.0 };
+                let mut hits = Vec::new();
+                panel.draw(p, area, &mut hits);
+                let of = |a| hits.iter().find(|h| h.action == Action::Notif(a)).map(|h| h.rect);
+                let b = of(NotifAction::Sound).expect("the button");
+                assert!(b.x > 240.0 && b.x + b.w <= 480.0);
+                if let Some(clear) = of(NotifAction::DismissAll) {
+                    assert!(b.x + b.w <= clear.x);
+                }
+            });
+        }
     }
 
     #[test]
