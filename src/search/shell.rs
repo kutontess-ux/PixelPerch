@@ -20,6 +20,7 @@ use crate::taskbar::winwatch::enum_tasks;
 
 enum Ask {
     Apps,
+    Titles,
     Windows { of: Vec<AppItem>, many: Vec<String> },
     Icon { of: String, px: i32 },
 }
@@ -39,6 +40,10 @@ impl Shell {
 
     pub fn apps(&self) {
         let _ = self.0.send(Ask::Apps);
+    }
+
+    pub fn titles(&self) {
+        let _ = self.0.send(Ask::Titles);
     }
 
     /// The open windows of these apps; `many`: see `running::wants_new_window`.
@@ -61,6 +66,10 @@ fn run(asked: &Receiver<Ask>, tx: &EventSender) {
                 Ok(list) => tx.send(AppEvent::Search(News::Apps(list))),
                 Err(e) => log::debug(&format!("listing apps failed: {e}")),
             },
+            Ask::Titles => {
+                let list = enum_tasks().into_iter().filter(|w| !w.title.is_empty()).map(|w| (w.hwnd, w.title)).collect();
+                tx.send(AppEvent::Search(News::Titles(list)));
+            }
             Ask::Windows { of, many } => {
                 let all = enum_tasks();
                 let open = |a: AppItem| {

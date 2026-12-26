@@ -1,11 +1,13 @@
 //! The Notifications tab: what Windows' notification centre holds, grouped
-//! by app. Click opens the app, × dismisses (in Windows too).
+//! by app. Click opens the app, × dismisses (in Windows too), and the arrow
+//! on a card whose words don't fit unfolds it to read them all.
 
 use std::collections::{HashMap, HashSet};
 
 use super::windows_settings::{self, Allowed};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use windows::Win32::Graphics::DirectWrite::{DWRITE_TEXT_METRICS, IDWriteTextLayout};
 use windows::Win32::System::SystemInformation::GetTickCount64;
 
 use super::listener::{Listener, has_package_identity};
@@ -33,12 +35,16 @@ const GLYPH_BELL: char = '\u{EA8F}';
 const GLYPH_CLOSE: char = '\u{E711}';
 const GLYPH_DOT: char = '\u{E91F}';
 const GLYPH_MUTE: char = '\u{E7ED}';
+const GLYPH_UNFOLD: char = '\u{E70D}';
+const GLYPH_FOLD: char = '\u{E70E}';
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum NotifAction {
     Open(u32),
     Dismiss(u32),
     DismissAll,
+    /// Show all of this item's words, or one line of them again.
+    Unfold(u32),
     /// Never pop up this item's app again.
     Mute(u32),
     /// Get the identity Windows asks for.
@@ -91,12 +97,14 @@ struct Card {
     id: u32,
     whole: RectF,
     seen: RectF,
+    /// It has the arrow that unfolds it.
+    more: bool,
 }
 
 /// The card a press at (`x`, `y`) may swipe: in its shown part, and not on
 /// its buttons (placed by the whole card, scrolled partly out of view or not).
 fn card_at(cards: &[Card], x: f32, y: f32) -> Option<Card> {
-    cards.iter().copied().find(|c| c.seen.contains(x, y) && !card_buttons(c.whole).iter().any(|b| b.contains(x, y)))
+    cards.iter().copied().find(|c| c.seen.contains(x, y) && !card_buttons(c.whole).iter().any(|b| b.contains(x, y)) && !(c.more && unfold_button(c.whole).contains(x, y)))
 }
 
 /// A card's mute and close buttons, at its top right.
@@ -105,9 +113,55 @@ fn card_buttons(r: RectF) -> [RectF; 2] {
     [at(58.0), at(30.0)]
 }
 
-/// Total height of the grouped list.
-pub fn list_height(groups: &[(String, Vec<&NotifItem>)]) -> f32 {
-    groups.iter().map(|(_, v)| GROUP_H + v.len() as f32 * (ITEM_H + GAP)).sum()
+/// The arrow that unfolds a card, under its close button.
+fn unfold_button(r: RectF) -> RectF {
+    RectF { x: r.x + r.w - 30.0, y: r.y + 28.0, w: 26.0, h: 24.0 }
+}
+
+/// Total height of the grouped list, from the heights of each group's cards.
+fn list_height(groups: &[Vec<f32>]) -> f32 {
+    groups.iter().map(|v| GROUP_H + v.iter().map(|h| h + GAP).sum::<f32>()).sum()
+}
+
+/// Where a card's words start, from its left edge, and what they leave free
+/// at its right: for the age and buttons, and below them for the arrow.
+const WORDS_X: f32 = 12.0 + APP_ICON + 10.0;
+const HEAD_RIGHT: f32 = 94.0;
+const BODY_RIGHT: f32 = 40.0;
+
+fn title_style(p: &Painter) -> TextStyle {
+    TextStyle { size: 12.5, weight: 700, color: p.theme.text, ..TextStyle::default() }
+}
+
+fn body_style(p: &Painter) -> TextStyle {
+    TextStyle { size: 12.0, color: p.theme.subtext, ..TextStyle::default() }
+}
+
+/// Whether a card `w` wide can't show all of `it` in its two lines.
+fn has_more(p: &Painter, it: &NotifItem, w: f32) -> bool {
+    let room = w - WORDS_X - HEAD_RIGHT;
+    it.body.lines().count() > 1 || p.text_width(&it.title, &title_style(p)) > room || p.text_width(&it.body, &body_style(p)) > room
+}
+
+/// All the words of an unfolded card.
+struct Unfolded {
+    title: IDWriteTextLayout,
+    body: IDWriteTextLayout,
+    body_y: f32,
+    h: f32,
+}
+
+fn unfolded(p: &Painter, it: &NotifItem, w: f32) -> Option<Unfolded> {
+    let title = p.lines(&it.title, w - WORDS_X - HEAD_RIGHT, &title_style(p))?;
+    let body = p.lines(&it.body, w - WORDS_X - BODY_RIGHT, &body_style(p))?;
+    let height = |l: &IDWriteTextLayout| {
+        let mut m = DWRITE_TEXT_METRICS::default();
+        unsafe { l.GetMetrics(&mut m) }.ok().map(|_| m.height)
+    };
+    // Below the buttons, the body has room up to the arrow.
+    let body_y = (8.0 + height(&title)? + 3.0).max(30.0);
+    let h = (body_y + height(&body)? + 10.0).max(ITEM_H);
+    Some(Unfolded { title, body, body_y, h })
 }
 
 /// The sending app's picture in a notification's row (DIP).
@@ -130,6 +184,10 @@ pub struct NotifPanel {
     swipe: Option<Swipe>,
     /// The cards in view as last drawn, to find the one pressed.
     cards: Vec<Card>,
+    /// The cards showing all their words.
+    unfolded: HashSet<u32>,
+    /// The newest that came while the tab was closed: unfolded when it opens.
+    newest: Option<u32>,
 }
 
 impl NotifPanel {
@@ -150,6 +208,8 @@ impl NotifPanel {
             popups: Vec::new(),
             swipe: None,
             cards: Vec::new(),
+            unfolded: HashSet::new(),
+            newest: None,
         }
     }
 
@@ -167,8 +227,12 @@ impl NotifPanel {
             self.popups.extend(fresh.iter().map(|i| PopupKind::Notification { app: i.app.clone(), title: i.title.clone(), body: i.body.clone(), aumid: i.aumid.clone() }));
         }
         self.unread = unread_after(self.unread, fresh.len(), self.is_open);
+        if !self.is_open && let Some(i) = fresh.iter().max_by_key(|i| (i.at_ms, i.id)) {
+            self.newest = Some(i.id);
+        }
         let ids: HashSet<u32> = items.iter().map(|i| i.id).collect();
         self.store.sync(&ids);
+        self.unfolded.retain(|id| ids.contains(id));
         for i in items {
             self.store.upsert(i.clone());
         }
@@ -230,7 +294,14 @@ impl NotifPanel {
         hits.push(HitRegion { rect: b, action: Action::Notif(NotifAction::DismissAll), drag: false });
     }
 
-    fn draw_item(&self, p: &mut Painter, r: RectF, it: &NotifItem, now: i64, hits: &mut Vec<HitRegion>) {
+    /// How tall `it`'s card is, `w` wide.
+    fn card_height(&self, p: &Painter, it: &NotifItem, w: f32) -> f32 {
+        let open = self.unfolded.contains(&it.id) && has_more(p, it, w);
+        open.then(|| unfolded(p, it, w)).flatten().map_or(ITEM_H, |u| u.h)
+    }
+
+    /// Draws a card; whether it has more to say than its two lines show.
+    fn draw_item(&self, p: &mut Painter, r: RectF, it: &NotifItem, now: i64, hits: &mut Vec<HitRegion>) -> bool {
         let theme = p.theme.clone();
         // A card being swiped follows the pointer.
         let r = match self.swipe.filter(|s| s.id() == it.id) {
@@ -240,18 +311,27 @@ impl NotifPanel {
         p.round_rect(r, 12.0, Rgba(theme.text.0, theme.text.1, theme.text.2, 0x12));
         hits.push(HitRegion { rect: r, action: Action::Notif(NotifAction::Open(it.id)), drag: false });
         // The app's own picture says who sent it (#24).
-        let pic = RectF { x: r.x + 12.0, y: r.y + (r.h - APP_ICON) / 2.0, w: APP_ICON, h: APP_ICON };
+        let pic = RectF { x: r.x + 12.0, y: r.y + (ITEM_H - APP_ICON) / 2.0, w: APP_ICON, h: APP_ICON };
         match crate::ui::app_icons::get(&it.aumid) {
             Some(bmp) => p.scaled_image(&bmp, pic),
             None => p.icon(GLYPH_NOTE, pic, 16.0, theme.subtext),
         }
         let x = pic.x + pic.w + 10.0;
-        let w = r.x + r.w - 94.0 - x;
-        let title = TextStyle { size: 12.5, weight: 700, color: theme.text, ..TextStyle::default() };
-        p.text(&it.title, RectF { x, y: r.y + 8.0, w, h: 18.0 }, &title);
-        let body = TextStyle { size: 12.0, color: theme.subtext, ..TextStyle::default() };
-        let line = it.body.lines().next().unwrap_or("");
-        p.text(line, RectF { x, y: r.y + 28.0, w, h: 18.0 }, &body);
+        let w = r.x + r.w - HEAD_RIGHT - x;
+        let more = has_more(p, it, r.w);
+        let all = (more && self.unfolded.contains(&it.id)).then(|| unfolded(p, it, r.w)).flatten();
+        match &all {
+            Some(u) => {
+                p.draw_lines(&u.title, x, r.y + 8.0, theme.text);
+                p.draw_lines(&u.body, x, r.y + u.body_y, theme.subtext);
+            }
+            None => {
+                let (title, body) = (title_style(p), body_style(p));
+                p.text(&it.title, RectF { x, y: r.y + 8.0, w, h: 18.0 }, &title);
+                let line = it.body.lines().next().unwrap_or("");
+                p.text(line, RectF { x, y: r.y + 28.0, w, h: 18.0 }, &body);
+            }
+        }
         let age = TextStyle { size: 11.0, color: theme.subtext, align: Align::Right, ..TextStyle::default() };
         p.text(&relative_time(now, it.at_ms), RectF { x: r.x + r.w - 94.0, y: r.y + 8.0, w: 30.0, h: 18.0 }, &age);
         let [mute, close] = card_buttons(r);
@@ -259,6 +339,12 @@ impl NotifPanel {
         hits.push(HitRegion { rect: mute, action: Action::Notif(NotifAction::Mute(it.id)), drag: false });
         p.icon(GLYPH_CLOSE, close, 10.0, theme.subtext);
         hits.push(HitRegion { rect: close, action: Action::Notif(NotifAction::Dismiss(it.id)), drag: false });
+        if more {
+            let arrow = unfold_button(r);
+            p.icon(if all.is_some() { GLYPH_FOLD } else { GLYPH_UNFOLD }, arrow, 11.0, theme.text);
+            hits.push(HitRegion { rect: arrow, action: Action::Notif(NotifAction::Unfold(it.id)), drag: false });
+        }
+        more
     }
 }
 
@@ -270,12 +356,18 @@ impl Panel for NotifPanel {
     fn on_open(&mut self, _ctx: &mut Ctx) {
         self.is_open = true;
         self.unread = 0;
+        // What just came can be read at once.
+        if let Some(id) = self.newest.take() {
+            self.unfolded.insert(id);
+            self.scroll = 0.0;
+        }
     }
 
     fn on_close(&mut self, _ctx: &mut Ctx) {
         self.is_open = false;
         self.clear_armed = None;
         self.swipe = None;
+        self.unfolded.clear();
     }
 
     fn draw(&mut self, p: &mut Painter, area: RectF, hits: &mut Vec<HitRegion>) {
@@ -309,29 +401,31 @@ impl Panel for NotifPanel {
         if groups.is_empty() {
             return self.draw_message(p, list, tr("You're all caught up"), tr("New notifications from your apps show up here"));
         }
-        self.scroll = self.scroll.clamp(0.0, (list_height(&groups) - list.h).max(0.0));
-        crate::ui::scroll::report(list, self.scroll, list_height(&groups), false, WHEEL_STEP);
+        let heights: Vec<Vec<f32>> = groups.iter().map(|(_, v)| v.iter().map(|it| self.card_height(p, it, list.w)).collect()).collect();
+        let total = list_height(&heights);
+        self.scroll = self.scroll.clamp(0.0, (total - list.h).max(0.0));
+        crate::ui::scroll::report(list, self.scroll, total, false, WHEEL_STEP);
         let now = now_unix_ms();
         let theme = p.theme.clone();
         p.push_clip(list);
         let mut y = list.y - self.scroll;
-        for (app, items) in &groups {
+        for ((app, items), heights) in groups.iter().zip(&heights) {
             let st = TextStyle { size: 11.5, weight: 600, color: theme.subtext, ..TextStyle::default() };
             p.text(app, RectF { x: list.x + 4.0, y, w: list.w - 8.0, h: GROUP_H }, &st);
             y += GROUP_H;
-            for it in items {
-                let r = RectF { x: list.x, y, w: list.w, h: ITEM_H };
+            for (it, &h) in items.iter().zip(heights) {
+                let r = RectF { x: list.x, y, w: list.w, h };
                 if r.y + r.h >= list.y && r.y <= list.y + list.h {
-                    self.draw_item(p, r, it, now, hits);
+                    let more = self.draw_item(p, r, it, now, hits);
                     let seen = RectF { y: r.y.max(list.y), h: (r.y + r.h).min(list.y + list.h) - r.y.max(list.y), ..r };
-                    self.cards.push(Card { id: it.id, whole: r, seen });
+                    self.cards.push(Card { id: it.id, whole: r, seen, more });
                 }
-                y += ITEM_H + GAP;
+                y += h + GAP;
             }
         }
         p.pop_clip();
         // Rows scrolled out of view must not take clicks.
-        hits.retain(|h| !matches!(h.action, Action::Notif(NotifAction::Open(_) | NotifAction::Dismiss(_) | NotifAction::Mute(_)))
+        hits.retain(|h| !matches!(h.action, Action::Notif(NotifAction::Open(_) | NotifAction::Dismiss(_) | NotifAction::Mute(_) | NotifAction::Unfold(_)))
             || (h.rect.y + h.rect.h > list.y && h.rect.y < list.y + list.h));
     }
 
@@ -340,6 +434,11 @@ impl Panel for NotifPanel {
         match *a {
             NotifAction::Open(id) => self.open(id),
             NotifAction::Dismiss(id) => self.dismiss(id),
+            NotifAction::Unfold(id) => {
+                if !self.unfolded.remove(&id) {
+                    self.unfolded.insert(id);
+                }
+            }
             NotifAction::Mute(id) => {
                 let Some(app) = self.store.items.iter().find(|i| i.id == id).map(|i| i.app.clone()) else { return false };
                 let list = muted_with(&ctx.cfg.notifications.muted_apps, &app);
@@ -467,7 +566,7 @@ mod tests {
         // the whole card puts them, not where its visible part starts.
         let whole = RectF { x: 0.0, y: 80.0, w: 400.0, h: 60.0 };
         let seen = RectF { y: 100.0, h: 40.0, ..whole };
-        let cards = [Card { id: 7, whole, seen }];
+        let cards = [Card { id: 7, whole, seen, more: false }];
         let [mute, close] = card_buttons(whole);
         assert!(close.y + close.h > seen.y, "the close button still shows");
         assert_eq!(card_at(&cards, close.x + 5.0, seen.y + 2.0), None);
@@ -514,9 +613,69 @@ mod tests {
 
     #[test]
     fn list_height_counts_headers_and_rows() {
-        let (a, b) = (n(1, "A"), n(2, "A"));
-        let g = vec![("A".to_string(), vec![&a, &b])];
-        assert_eq!(list_height(&g), GROUP_H + 2.0 * (ITEM_H + GAP));
+        assert_eq!(list_height(&[vec![ITEM_H, ITEM_H]]), GROUP_H + 2.0 * (ITEM_H + GAP));
+        assert_eq!(list_height(&[vec![ITEM_H], vec![90.0]]), 2.0 * GROUP_H + ITEM_H + 90.0 + 2.0 * GAP);
+    }
+
+    /// Runs `f` with a painter.
+    fn painted(f: impl FnOnce(&mut Painter)) {
+        use crate::ui::painter::shot;
+        shot::drawn(&shot::device(), (500, 400), 1.0, (0, 0), Rgba(0, 0, 0, 0xFF), f);
+    }
+
+    fn panel_of(items: Vec<NotifItem>) -> NotifPanel {
+        let (tx, _rx) = crate::events::EventSender::new(Default::default());
+        let mut panel = NotifPanel::new(&tx);
+        panel.access = Access::Allowed;
+        panel.store.items = items;
+        panel
+    }
+
+    #[test]
+    fn only_a_card_whose_words_dont_fit_unfolds() {
+        let long = "tin nhắn dài ".repeat(30);
+        let panel = panel_of(vec![NotifItem { body: "ngắn".into(), ..n(1, "Chat") }, NotifItem { body: long, ..n(2, "Chat") }, NotifItem { body: "a\nb\nc\nd\ne".into(), ..n(3, "Chat") }]);
+        painted(|p| {
+            let more: Vec<bool> = panel.store.items.iter().map(|i| has_more(p, i, 480.0)).collect();
+            assert_eq!(more, [false, true, true]);
+            assert!(panel.store.items.iter().all(|i| panel.card_height(p, i, 480.0) == ITEM_H), "folded at first");
+            let all = NotifPanel { unfolded: HashSet::from([1, 2, 3]), ..panel };
+            let h: Vec<f32> = all.store.items.iter().map(|i| all.card_height(p, i, 480.0)).collect();
+            assert_eq!(h[0], ITEM_H, "nothing more to show");
+            assert!(h[1] > ITEM_H + 40.0 && h[2] > ITEM_H + 40.0, "{h:?}");
+        });
+    }
+
+    #[test]
+    fn the_arrow_is_a_button_and_not_a_swipe() {
+        let mut panel = panel_of(vec![NotifItem { body: "tin nhắn dài ".repeat(30), ..n(2, "Chat") }]);
+        painted(|p| {
+            let area = RectF { x: 0.0, y: 0.0, w: 480.0, h: 300.0 };
+            let mut hits = Vec::new();
+            panel.draw(p, area, &mut hits);
+            let arrow = hits.iter().find(|h| h.action == Action::Notif(NotifAction::Unfold(2))).expect("the arrow").rect;
+            let (x, y) = (arrow.x + arrow.w / 2.0, arrow.y + arrow.h / 2.0);
+            assert_eq!(card_at(&panel.cards, x, y), None);
+            assert_eq!(card_at(&panel.cards, 100.0, y).map(|c| c.id), Some(2));
+            let before = panel.cards[0].whole.h;
+            panel.unfolded.insert(2);
+            panel.draw(p, area, &mut Vec::new());
+            assert!(panel.cards[0].whole.h > before);
+        });
+    }
+
+    #[test]
+    #[ignore = "a picture, to look at"]
+    fn picture_notifications_unfolded() {
+        let now = now_unix_ms();
+        let item = |id: u32, title: &str, body: &str| NotifItem { title: title.into(), body: body.into(), at_ms: now - id as i64 * 240_000, ..n(id, "Chat") };
+        let mut panel = panel_of(vec![
+            item(1, "Nhóm: Một cái tên nhóm rất dài để xem nó xuống dòng ra sao", "Bình: Đây là một tin nhắn dài để xem thẻ mở rộng có hiện đủ chữ hay không. Nó có vài câu, đủ để chiếm ba bốn dòng trong đảo.\nVà một dòng nữa."),
+            item(2, "Nhóm: Lớp học", "Một tin nhắn dài khác nhưng vẫn đang thu gọn nên chỉ thấy được một dòng đầu tiên của nó thôi"),
+            item(3, "Bạn", "Ngắn"),
+        ]);
+        panel.unfolded.insert(1);
+        crate::ui::painter::shot::tab_as("notifications-unfolded", PanelId::Notifications, |p, area, hits| panel.draw(p, area, hits));
     }
 
     #[test]

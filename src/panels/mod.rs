@@ -12,6 +12,8 @@ use crate::ui::painter::Painter;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum PanelId {
+    /// The open windows; always there, first unless dragged elsewhere.
+    Windows,
     Music,
     Ai,
     Calendar,
@@ -32,6 +34,7 @@ pub enum PanelId {
 impl PanelId {
     pub fn config_name(self) -> &'static str {
         match self {
+            PanelId::Windows => "windows",
             PanelId::Music => "music",
             PanelId::Ai => "ai",
             PanelId::Calendar => "calendar",
@@ -52,6 +55,7 @@ impl PanelId {
 
     pub fn from_config_name(s: &str) -> Option<PanelId> {
         match s.to_ascii_lowercase().as_str() {
+            "windows" => Some(PanelId::Windows),
             "music" => Some(PanelId::Music),
             "ai" => Some(PanelId::Ai),
             "calendar" => Some(PanelId::Calendar),
@@ -74,6 +78,7 @@ impl PanelId {
     /// The tab's name, in English: translate it with `tr` where it is shown.
     pub fn title(self) -> &'static str {
         match self {
+            PanelId::Windows => k!("Open windows"),
             PanelId::Music => k!("Music"),
             PanelId::Ai => k!("AI"),
             PanelId::Calendar => k!("Calendar"),
@@ -95,6 +100,7 @@ impl PanelId {
     /// Segoe Fluent Icons glyph for the tab.
     pub fn glyph(self) -> char {
         match self {
+            PanelId::Windows => '\u{E7C4}',
             PanelId::Music => '\u{E8D6}',
             PanelId::Ai => '\u{E99A}',
             PanelId::Calendar => '\u{E787}',

@@ -9,6 +9,7 @@ pub enum Action {
     SelectTab(PanelId),
     /// Put the fetched update in place.
     Update,
+    Windows(crate::switcher::WindowAction),
     Music(crate::music::MusicAction),
     /// While dragging a seek bar: the fraction under the pointer.
     SeekPreview(f32),

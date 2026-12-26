@@ -337,6 +337,7 @@ No lyrics for this track
 No matches
 No more fit
 No networks found
+No open windows
 No output device
 No paired devices
 No place by that name
@@ -408,6 +409,8 @@ Open island
 Open island key
 Open network
 Open width
+Open window
+Open windows
 Open {}
 Opens Windows' search
 Opens or closes the island from any app

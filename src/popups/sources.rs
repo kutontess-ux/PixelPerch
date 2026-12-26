@@ -217,14 +217,43 @@ impl Drop for AudioWatch {
 
 // ------------------------------------------------------------ caps lock
 
+/// Caps lock popups are on.
+static CAPS_WANTED: AtomicBool = AtomicBool::new(false);
+
+/// The island is typed into. Windows doesn't call other programs' keyboard
+/// hooks for a window whose own program asked for raw keyboard input, and
+/// that is how UniKey and its like turn "vieejt" into "việt".
+pub fn pause_caps_lock() {
+    if CAPS_WANTED.load(Ordering::Relaxed) {
+        remove_raw_keys();
+    }
+}
+
+/// The keyboard is elsewhere again.
+pub fn resume_caps_lock(hwnd: HWND) {
+    if CAPS_WANTED.load(Ordering::Relaxed) {
+        let _ = add_raw_keys(hwnd);
+    }
+}
+
 /// Asks for keyboard raw input even while another app has focus.
 pub fn register_caps_lock(hwnd: HWND) -> Result<()> {
+    CAPS_WANTED.store(true, Ordering::Relaxed);
+    add_raw_keys(hwnd)
+}
+
+fn add_raw_keys(hwnd: HWND) -> Result<()> {
     let dev = RAWINPUTDEVICE { usUsagePage: 0x01, usUsage: 0x06, dwFlags: RIDEV_INPUTSINK, hwndTarget: hwnd };
     unsafe { RegisterRawInputDevices(&[dev], size_of::<RAWINPUTDEVICE>() as u32) }
 }
 
 /// Stops raw keyboard input (caps lock popups turned off).
 pub fn unregister_caps_lock() {
+    CAPS_WANTED.store(false, Ordering::Relaxed);
+    remove_raw_keys();
+}
+
+fn remove_raw_keys() {
     let dev = RAWINPUTDEVICE { usUsagePage: 0x01, usUsage: 0x06, dwFlags: RIDEV_REMOVE, hwndTarget: HWND::default() };
     unsafe {
         let _ = RegisterRawInputDevices(&[dev], size_of::<RAWINPUTDEVICE>() as u32);

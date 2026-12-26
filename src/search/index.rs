@@ -10,6 +10,7 @@ use windows::Win32::System::Search::{
 };
 use windows::core::{GUID, HSTRING, IUnknown, Interface, Result, w};
 
+use super::names::Drives;
 use super::{News, split_path, typed_path};
 use crate::events::{AppEvent, EventSender};
 use crate::log;
@@ -178,25 +179,45 @@ fn at_path(query: &str) -> Option<Vec<String>> {
 
 /// Asks the index from its own thread; of questions asked in a hurry only
 /// the last is answered.
-pub struct Files(Sender<(u64, String)>);
+pub struct Files {
+    asks: Sender<(u64, String)>,
+    drives: Drives,
+}
 
 impl Files {
     pub fn start(tx: EventSender) -> Files {
-        let (ask, asked) = channel();
-        let spawned = std::thread::Builder::new().name("search-files".into()).spawn(move || run(&asked, &tx));
+        let (asks, asked) = channel();
+        let drives = Drives::default();
+        let names = drives.clone();
+        let spawned = std::thread::Builder::new().name("search-files".into()).spawn(move || run(&asked, &tx, &names));
         if let Err(e) = spawned {
             log::debug(&format!("file search thread failed: {e}"));
         }
-        Files(ask)
+        Files { asks, drives }
+    }
+
+    /// Search has opened: the files' names are read again if they are old.
+    pub fn refresh(&self) {
+        self.drives.refresh();
     }
 
     pub fn ask(&self, number: u64, query: &str) {
         // A dead thread means no files; apps and settings still work.
-        let _ = self.0.send((number, query.to_string()));
+        let _ = self.asks.send((number, query.to_string()));
     }
 }
 
-fn run(asked: &Receiver<(u64, String)>, tx: &EventSender) {
+/// Both lists as one, without what is in it twice: the names read here (the
+/// best first), then what Windows' index adds.
+fn together(ours: Vec<String>, windows: Option<Vec<String>>) -> Option<Vec<String>> {
+    if ours.is_empty() {
+        return windows;
+    }
+    let mut seen = std::collections::HashSet::new();
+    Some(ours.into_iter().chain(windows.unwrap_or_default()).filter(|p| seen.insert(p.to_lowercase())).collect())
+}
+
+fn run(asked: &Receiver<(u64, String)>, tx: &EventSender, names: &Drives) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
@@ -206,7 +227,10 @@ fn run(asked: &Receiver<(u64, String)>, tx: &EventSender) {
         let paths = match (at_path(&query), question(&query)) {
             (Some(there), _) => Some(there),
             (None, None) => Some(Vec::new()),
-            (None, Some(sql)) => look(&mut index, &sql).inspect_err(|e| log::debug(&format!("file search failed: {e}"))).ok(),
+            (None, Some(sql)) => {
+                let found = look(&mut index, &sql).inspect_err(|e| log::debug(&format!("file search failed: {e}"))).ok();
+                together(names.find(&query, KEEP), found)
+            }
         };
         tx.send(AppEvent::Search(News::Files { asked: number, paths }));
     }
@@ -239,6 +263,14 @@ mod tests {
         assert_eq!(at_path(&folder.replace('\\', "/")), Some(vec![folder]));
         assert_eq!(at_path(&format!("{file}.nothing")), Some(Vec::new()));
         assert_eq!(at_path("report"), None);
+    }
+
+    #[test]
+    fn both_lists_are_joined_without_repeats() {
+        let l = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(together(l(&["E:\\a.txt"]), Some(l(&["e:\\A.txt", "F:\\b"]))), Some(l(&["E:\\a.txt", "F:\\b"])));
+        assert_eq!(together(l(&["E:\\a.txt"]), None), Some(l(&["E:\\a.txt"])));
+        assert_eq!(together(Vec::new(), None), None, "nothing can be asked");
     }
 
     #[test]

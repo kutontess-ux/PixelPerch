@@ -10,7 +10,7 @@ use super::index::Files;
 use super::recent::Recent;
 use super::shell::{Shell, show_in_folder};
 use super::running::{Open, Opening, app_keys, launch_in_background, opening, windows_of};
-use super::{AppItem, Found, News, Target, pages, rank, with_windows};
+use super::{AppItem, Found, News, Target, pages, rank, with_titles, with_windows};
 use crate::clipboard::watch::{Payload, read_text, write};
 use crate::config::{Rgba, data_dir};
 use crate::controls::system;
@@ -101,6 +101,8 @@ pub struct SearchPanel {
     /// The open windows of the apps found, by app id, while Search is open.
     windows: HashMap<String, Open>,
     windows_asked: HashSet<String>,
+    /// Every open window, by title.
+    titles: Vec<(isize, String)>,
     /// Programs the settings file adds to those with many windows.
     many: Vec<String>,
     shell: Option<Shell>,
@@ -257,7 +259,7 @@ impl SearchPanel {
         self.failed = false;
         // The same result stays selected when better ones come in above it.
         let was = self.found.get(self.selected).filter(|_| self.selected > 0).cloned();
-        self.found = if self.shows_recent() { self.recent.list().to_vec() } else { with_windows(rank(&self.apps, &self.files, &self.field.text), &self.windows) };
+        self.found = if self.shows_recent() { self.recent.list().to_vec() } else { with_titles(with_windows(rank(&self.apps, &self.files, &self.field.text), &self.windows), &self.titles, &self.field.text) };
         self.selected = was.and_then(|w| self.found.iter().position(|f| *f == w)).unwrap_or(0);
         // Draw brings the selected one into view.
         self.seen = usize::MAX;
@@ -445,9 +447,10 @@ impl Panel for SearchPanel {
         let shell = self.shell.get_or_insert_with(|| Shell::start(ctx.tx.clone()));
         // Apps may have been installed since; the old list serves meanwhile.
         shell.apps();
+        shell.titles();
         self.many = ctx.cfg.search.new_window.clone();
         self.forget_windows();
-        self.index.get_or_insert_with(|| Files::start(ctx.tx.clone()));
+        self.index.get_or_insert_with(|| Files::start(ctx.tx.clone())).refresh();
         if !self.recent.is_loaded() {
             self.recent = Recent::load(data_dir().join("search.json"));
         }
@@ -458,6 +461,7 @@ impl Panel for SearchPanel {
         self.field.release();
         self.field.text.clear();
         self.files.clear();
+        self.titles.clear();
         self.found.clear();
         self.forget_windows();
         self.selected = 0;
@@ -602,6 +606,10 @@ impl Panel for SearchPanel {
         match news {
             News::Apps(list) => {
                 self.apps = list.clone();
+                self.refresh();
+            }
+            News::Titles(list) => {
+                self.titles = list.clone();
                 self.refresh();
             }
             News::Files { asked, paths } => {

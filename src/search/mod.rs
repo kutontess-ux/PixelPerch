@@ -3,7 +3,9 @@
 //! out, and only when it is picked.
 
 pub mod calc;
+pub mod fold;
 pub mod index;
+pub mod names;
 pub mod pages;
 pub mod panel;
 pub mod recent;
@@ -13,6 +15,7 @@ pub mod shell;
 use std::collections::HashMap;
 
 use crate::i18n::{Lang, tr, trf};
+use fold::{fold, nearly_starts};
 use pages::{PAGES, TOOLS};
 
 /// An app from Windows' Applications folder.
@@ -77,6 +80,8 @@ pub enum News {
     Files { asked: u64, paths: Option<Vec<String>> },
     /// The open windows of apps, by app id.
     Windows(Vec<(String, running::Open)>),
+    /// Every open window: handle and title.
+    Titles(Vec<(isize, String)>),
     /// An icon's pixels (premultiplied BGRA), by what it belongs to.
     Icon { of: String, size: (u32, u32), pixels: Vec<u8> },
 }
@@ -89,16 +94,41 @@ const FILE_AFTER: u32 = 4;
 /// Files of one name shown at most.
 const SAME_NAME: usize = 2;
 
+/// A name found although a letter typed was wrong, and how long a word has to
+/// be for that.
+const SLIP: u32 = 60;
+const SLIP_FROM: usize = 5;
+/// Open windows found by their title.
+const MOST_TITLES: usize = 4;
+
 /// How well `name` answers `query`, lower being better; `None`: not at all.
+///
+/// Accents needn't be typed ("tai lieu" finds "Tài liệu"); a name written the
+/// same way as the query comes first.
 pub fn score(name: &str, query: &str) -> Option<u32> {
     let (name, query) = (name.to_lowercase(), query.trim().to_lowercase());
+    let bare = score_as_written(&fold(&name), &fold(&query))?;
+    Some(if score_as_written(&name, &query).is_some_and(|s| s <= bare) { bare } else { bare + 1 })
+}
+
+/// The same for a name with a slip in what was typed ("photoshp"), only worth
+/// showing when nothing fits better.
+fn score_with_slip(name: &str, query: &str) -> Option<u32> {
+    let (name, query) = (fold(name), fold(query));
+    let words: Vec<&str> = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let fits = |q: &str| words.iter().any(|w| w.starts_with(q) || (q.chars().count() >= SLIP_FROM && nearly_starts(w, q)));
+    let long = query.split_whitespace().any(|q| q.chars().count() >= SLIP_FROM);
+    (long && query.split_whitespace().all(fits)).then_some(SLIP)
+}
+
+fn score_as_written(name: &str, query: &str) -> Option<u32> {
     if query.is_empty() {
         return None;
     }
     if name == query {
         return Some(0);
     }
-    if name.starts_with(&query) {
+    if name.starts_with(query) {
         return Some(10);
     }
     let words: Vec<&str> = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
@@ -107,8 +137,18 @@ pub fn score(name: &str, query: &str) -> Option<u32> {
         return Some(20);
     }
     let initials: String = words.iter().filter_map(|w| w.chars().next()).collect();
-    if query.chars().count() > 1 && initials.starts_with(&query) {
+    if query.chars().count() > 1 && initials.starts_with(query) {
         return Some(30);
+    }
+    // "tailieu", "vscode": written together.
+    if asked.len() == 1 && query.chars().count() > 3 {
+        let close: String = words.concat();
+        if close.starts_with(query) {
+            return Some(35);
+        }
+        if close.contains(query) {
+            return Some(50);
+        }
     }
     // One or two letters inside a word match nearly everything.
     (query.chars().count() > 2 && asked.iter().all(|q| name.contains(q))).then_some(50)
@@ -175,6 +215,9 @@ fn local_page(lang: Lang, query: &str) -> Option<&'static str> {
     if lang == Lang::Tr {
         q = q.replace("i\u{307}", "i");
     }
+    if lang == Lang::Vi {
+        q = fold(&q);
+    }
     match (lang, q.as_str()) {
         (Lang::ZhCn, "卸载软件") => Some("Installed apps"),
         (Lang::ZhCn, "分辨率") => Some("Display"),
@@ -185,15 +228,16 @@ fn local_page(lang: Lang, query: &str) -> Option<&'static str> {
         (Lang::ZhCn, "节电模式") => Some("Power and battery"),
         (Lang::ZhCn, "字号") => Some("Text size"),
         (Lang::ZhCn, "时区") => Some("Date and time"),
-        (Lang::Vi, "gỡ ứng dụng") => Some("Installed apps"),
-        (Lang::Vi, "độ phân giải") => Some("Display"),
-        (Lang::Vi, "chế độ tối") => Some("Colors"),
-        (Lang::Vi, "hình nền máy tính") => Some("Background"),
-        (Lang::Vi, "đầu ra âm thanh") => Some("Sound"),
-        (Lang::Vi, "mạng không dây") => Some("Wi-Fi"),
-        (Lang::Vi, "tiết kiệm pin") => Some("Power and battery"),
-        (Lang::Vi, "cỡ chữ") => Some("Text size"),
-        (Lang::Vi, "múi giờ") => Some("Date and time"),
+        // Typed with or without accents (see `fold`).
+        (Lang::Vi, "go ung dung" | "go phan mem" | "xoa ung dung" | "go cai dat") => Some("Installed apps"),
+        (Lang::Vi, "do phan giai" | "tan so quet" | "chinh man hinh") => Some("Display"),
+        (Lang::Vi, "che do toi" | "giao dien toi" | "nen toi") => Some("Colors"),
+        (Lang::Vi, "hinh nen may tinh" | "doi hinh nen" | "hinh nen") => Some("Background"),
+        (Lang::Vi, "dau ra am thanh" | "am thanh" | "loa") => Some("Sound"),
+        (Lang::Vi, "mang khong day" | "mang wifi") => Some("Wi-Fi"),
+        (Lang::Vi, "tiet kiem pin" | "che do ngu") => Some("Power and battery"),
+        (Lang::Vi, "co chu") => Some("Text size"),
+        (Lang::Vi, "mui gio" | "ngay gio" | "doi gio") => Some("Date and time"),
         (Lang::Ru, "удалить программу") => Some("Installed apps"),
         (Lang::Ru, "разрешение экрана") => Some("Display"),
         (Lang::Ru, "тёмная тема") => Some("Colors"),
@@ -304,23 +348,28 @@ fn rank_in(apps: &[AppItem], files: &[String], query: &str, lang: Lang) -> Vec<F
     if let Some(path) = typed_path(query) {
         return files.iter().filter(|f| **f == path).map(|f| found_at(f)).collect();
     }
+    let local = local_page(lang, query);
+    let page_score = |name: &str, also: &str, how: fn(&str, &str) -> Option<u32>| {
+        // Its name in the language shown, or in English. What it is also
+        // called counts a little less than its name.
+        let named = how(tr(name), query).into_iter().chain(how(name, query)).min();
+        named.or_else(|| also.split(',').filter_map(|w| how(w, query)).min().map(|s| s + 5))
+    };
+    let slip = !apps.iter().any(|a| app_score(a, query).is_some())
+        && local.is_none()
+        && !PAGES.iter().map(|p| (p.name, p.also)).chain(TOOLS.iter().map(|p| (p.name, p.also))).any(|(n, a)| page_score(n, a, score).is_some());
     let of_apps = apps.iter().filter_map(|a| {
-        let s = app_score(a, query)?;
+        let s = app_score(a, query).or_else(|| score_with_slip(&a.name, query).filter(|_| slip))?;
         Some((s, Found { name: a.name.clone(), detail: k!("App").into(), target: Target::App(a.id.clone()) }))
     });
-    let local = local_page(lang, query);
+    let fits = |name: &str, also: &str| page_score(name, also, score).or_else(|| page_score(name, also, score_with_slip).filter(|_| slip));
     let of_pages = PAGES.iter().filter_map(|p| {
-        // What it is also called counts a little less than its name.
-        // Its name in the language shown, or in English.
-        let named = score(tr(p.name), query).into_iter().chain(score(p.name, query)).min();
-        let alias = if local == Some(p.name) { Some(5) } else { None };
-        let s = named.into_iter().chain(alias).min()
-            .or_else(|| p.also.split(',').filter_map(|w| score(w, query)).min().map(|s| s + 5))?;
+        let alias = (local == Some(p.name)).then_some(5);
+        let s = fits(p.name, p.also).into_iter().chain(alias).min()?;
         Some((s + PAGE_AFTER, Found { name: p.name.into(), detail: k!("Settings").into(), target: Target::Page(p.address) }))
     });
     let of_tools = TOOLS.iter().filter_map(|p| {
-        let named = score(tr(p.name), query).into_iter().chain(score(p.name, query)).min();
-        let s = named.or_else(|| p.also.split(',').filter_map(|w| score(w, query)).min().map(|s| s + 5))?;
+        let s = fits(p.name, p.also)?;
         // Looked for last: some are missing from some Windows.
         pages::tool_path(p.address)?;
         Some((s + PAGE_AFTER, Found { name: p.name.into(), detail: k!("Windows tool").into(), target: Target::Page(p.address) }))
@@ -357,9 +406,68 @@ pub fn with_windows(found: Vec<Found>, windows: &HashMap<String, running::Open>)
     out
 }
 
+/// `found` with the open windows whose title answers `query`: right below the
+/// apps that come first, or before the web when they only fit loosely.
+pub fn with_titles(mut found: Vec<Found>, titles: &[(isize, String)], query: &str) -> Vec<Found> {
+    if typed_path(query).is_some() {
+        return found;
+    }
+    let listed: Vec<isize> = found.iter().filter_map(|f| if let Target::Window(h) = f.target { Some(h) } else { None }).collect();
+    let mut fit: Vec<(u32, isize, &String)> =
+        titles.iter().filter(|(h, _)| !listed.contains(h)).filter_map(|(h, t)| Some((score(t, query)?, *h, t))).collect();
+    fit.sort_by_key(|(s, _, _)| *s);
+    for (n, (s, h, title)) in fit.into_iter().take(MOST_TITLES).enumerate() {
+        let first = found.iter().position(|f| !matches!(f.target, Target::Answer(_) | Target::App(_) | Target::Window(_)));
+        let at = if s < 30 { first } else { found.iter().position(|f| matches!(f.target, Target::Web(_))) };
+        let row = Found { name: title.clone(), detail: k!("Open window").into(), target: Target::Window(h) };
+        found.insert(at.unwrap_or(found.len()).max(n.min(found.len())), row);
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accents_need_not_be_typed() {
+        assert_eq!(score("Tài liệu", "tài liệu"), Some(0));
+        assert_eq!(score("Tài liệu", "tai lieu"), Some(1));
+        assert_eq!(score("Hợp đồng mua bán.docx", "hop dong"), Some(11));
+        assert_eq!(score("Điện thoại", "dien"), Some(11));
+        assert_eq!(score("Tai lieu.txt", "tài liệu"), Some(11), "nor be missing");
+        assert!(score("Tài liệu.txt", "tài") < score("Tai lieu.txt", "tài"));
+        assert_eq!(score("Tài liệu mới", "tailieu"), Some(36));
+        assert_eq!(score("Visual Studio Code", "studiocode"), Some(50));
+    }
+
+    #[test]
+    fn a_slip_still_finds_the_app_when_nothing_fits_better() {
+        let apps = [app("Adobe Photoshop 2025"), app("Notepad")];
+        let first = |q: &str| rank_in(&apps, &[], q, Lang::En)[0].name.clone();
+        assert_eq!(first("photshop"), "Adobe Photoshop 2025");
+        assert_eq!(first("notpead"), "Notepad");
+        assert!(first("bluetoth").starts_with("Bluetooth"));
+        assert!(rank_in(&[app("Photostop"), app("Photoshop")], &[], "photoshop", Lang::En).iter().all(|f| f.name != "Photostop"));
+    }
+
+    #[test]
+    fn vietnamese_phrases_work_without_accents() {
+        let page = |q| rank_in(&[], &[], q, Lang::Vi)[0].target.clone();
+        assert_eq!(page("go ung dung"), Target::Page("ms-settings:appsfeatures"));
+        assert_eq!(page("Đổi hình nền"), page("doi hinh nen"));
+    }
+
+    #[test]
+    fn open_windows_are_found_by_title_below_the_apps() {
+        let found = rank_in(&[app("Budget app")], &["D:\\budget.xlsx".into()], "budget", Lang::En);
+        let titles = [(5, "Budget 2026 - Excel".to_string()), (6, "Music".to_string())];
+        let r = with_titles(found, &titles, "budget");
+        assert_eq!(r[1].target, Target::Window(5));
+        assert_eq!((r[1].detail.as_str(), r.len()), ("Open window", 4));
+        assert_eq!(with_titles(r.clone(), &titles, "budget"), r, "listed once");
+        assert_eq!(with_titles(Vec::new(), &titles, "mus")[0].target, Target::Window(6));
+    }
 
     fn app(name: &str) -> AppItem {
         AppItem { name: name.into(), id: format!("id-{name}") }

@@ -42,6 +42,7 @@ use crate::render::device::RenderDevice;
 use crate::render::island::IslandVisual;
 use crate::search::panel::SearchAction;
 use crate::taskbar::{self, clock};
+use crate::switcher::WindowAction;
 use crate::tools::{self, News, capture, picker::{self, Picked, Picker}};
 use crate::ui::hit::{Action, HitRegion, drag_action, drag_out, hit_test};
 use crate::ui::painter::{Align, Painter, TextCache, TextStyle, draw_on};
@@ -49,7 +50,7 @@ use crate::ui::tabs::{TAB_ROW_HEIGHT, TabSlide, TabWheel, draw_tabs, draw_update
 use crate::ui::touch::{self, Lift, TouchDrag};
 use crate::update::{self, Finished, Status};
 use crate::window::tray::{Tray, TrayCommand};
-use crate::window::hotkeys::{Hotkeys, JOBS, Job, Refused};
+use crate::window::hotkeys::{Hotkey, Hotkeys, JOBS, Job, Refused};
 use crate::window::{foreground, overlay};
 
 /// How strong the highlight under the pointer is (alpha of the text colour).
@@ -140,6 +141,10 @@ const WHEEL_NOTCH: i32 = 120;
 const FADE_OUT_MS: i64 = 90;
 const FADE_IN_MS: i64 = 160;
 const FADE_IN_DELAY_MS: i64 = 90;
+
+/// Opens the tab with the open windows. Not in config.toml: the author's PixelPerch turns
+/// down a file with words it doesn't know.
+const WINDOWS_KEY: &str = "ctrl+alt+space";
 
 pub struct App {
     pub cfg: ConfigHolder,
@@ -418,6 +423,7 @@ fn idle_fit_scaled(w: f32, tw: f32, dw: f32, mark: f32, gap: f32, pad: f32) -> (
 
 fn make_panel(id: PanelId, tx: &EventSender) -> Box<dyn Panel> {
     match id {
+        PanelId::Windows => Box::new(crate::switcher::SwitcherPanel::default()),
         PanelId::Music => Box::new(MusicPanel::new(tx.clone())),
         PanelId::Ai => Box::new(crate::ai::panel::AiPanel::default()),
         PanelId::Calendar => Box::new(crate::calendar::panel::CalendarPanel::new(tx)),
@@ -457,7 +463,12 @@ fn panel_ids(cfg: &Config) -> Vec<PanelId> {
     // The dock's battery opens Windows' quick settings instead.
     let windows_quick = cfg.taskbar.enabled && cfg.taskbar.battery == crate::config::BatteryOpens::Windows;
     let order: Vec<PanelId> = panel_order(&cfg.panels).into_iter().filter(|id| !(windows_quick && *id == PanelId::Controls)).collect();
-    if order.is_empty() { vec![PanelId::Music] } else { order }
+    let mut order = if order.is_empty() { vec![PanelId::Music] } else { order };
+    // Not among the settings' tabs: the author's PixelPerch has no such name.
+    if !order.contains(&PanelId::Windows) {
+        order.insert(0, PanelId::Windows);
+    }
+    order
 }
 
 /// Whether the tray icon shows: the setting, or the dock is off. With the
@@ -672,6 +683,7 @@ impl App {
                 Job::Search if has(PanelId::Search) => self.cfg.current.search.key,
                 Job::Screenshot if has(PanelId::Tools) => self.cfg.current.screenshots.key,
                 Job::ToggleIsland => self.cfg.current.island.key,
+                Job::Windows => Hotkey::parse(WINDOWS_KEY).unwrap_or_default(),
                 _ => Default::default(),
             };
             if !self.hotkeys.set(hwnd, job, key) {
@@ -703,6 +715,13 @@ impl App {
                 }
             }
             ToggleDecision::Expand | ToggleDecision::Ignore => {}
+        }
+    }
+
+    /// The windows key: opens that tab; pressed again it goes on to the next.
+    fn next_window(&mut self) {
+        if self.show_tab(PanelId::Windows) {
+            self.panel_action(&Action::Windows(WindowAction::Key));
         }
     }
 
@@ -2440,6 +2459,7 @@ impl App {
                     Some(Job::Search) if self.picker.is_none() => self.toggle_search(),
                     Some(Job::Screenshot) => self.take_shot(false),
                     Some(Job::ToggleIsland) if self.picker.is_none() => self.toggle_island(),
+                    Some(Job::Windows) if self.picker.is_none() => self.next_window(),
                     _ => {}
                 }
                 Some(LRESULT(0))
