@@ -773,3 +773,6 @@ The backup couldn't be restored. Nothing was changed.	La sauvegarde n’a pas pu
 No open windows	Aucune fenêtre ouverte
 Open window	Fenêtre ouverte
 Open windows	Fenêtres ouvertes
+Apps	Applications
+No app by that name	Aucune application de ce nom
+Type to find an app	Tapez pour trouver une application

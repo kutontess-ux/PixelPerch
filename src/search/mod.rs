@@ -113,7 +113,7 @@ pub fn score(name: &str, query: &str) -> Option<u32> {
 
 /// The same for a name with a slip in what was typed ("photoshp"), only worth
 /// showing when nothing fits better.
-fn score_with_slip(name: &str, query: &str) -> Option<u32> {
+pub fn score_with_slip(name: &str, query: &str) -> Option<u32> {
     let (name, query) = (fold(name), fold(query));
     let words: Vec<&str> = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
     let fits = |q: &str| words.iter().any(|w| w.starts_with(q) || (q.chars().count() >= SLIP_FROM && nearly_starts(w, q)));

@@ -773,3 +773,6 @@ The backup couldn't be restored. Nothing was changed.	백업을 복원하지 못
 No open windows	열린 창이 없음
 Open window	열린 창
 Open windows	열린 창
+Apps	앱
+No app by that name	그런 이름의 앱이 없습니다
+Type to find an app	입력하여 앱 찾기

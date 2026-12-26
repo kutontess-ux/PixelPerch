@@ -203,7 +203,7 @@ fn open_app(id: &str, name: &str, new: bool, many: &[String]) -> bool {
 }
 
 /// False when it couldn't be opened.
-fn open(t: &Target, name: &str, new: bool, many: &[String]) -> bool {
+pub fn open(t: &Target, name: &str, new: bool, many: &[String]) -> bool {
     unsafe {
         // What opens may come to the front.
         let _ = AllowSetForegroundWindow(ASFW_ANY);

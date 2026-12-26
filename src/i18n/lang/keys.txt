@@ -28,6 +28,7 @@ Animation speed
 Anime
 App
 Appearance
+Apps
 Apps listed in the Task Manager tab
 Apps not kept
 Apps on each screen
@@ -331,6 +332,7 @@ Night light
 Night light can't be changed on this Windows build
 No AI apps found on this PC.
 No Wi-Fi adapter
+No app by that name
 No app is playing sound
 No app matches
 No lyrics for this track
@@ -636,6 +638,7 @@ Turn auto-hide on
 Turn off an app's banners in Windows to see it only here
 Turn on location for desktop apps to see networks
 Turn on the color filter shortcut in Settings once
+Type to find an app
 Type your town to see it here
 Typing
 Under the record: the apps' icons, without their names

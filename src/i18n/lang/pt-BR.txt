@@ -773,3 +773,6 @@ The backup couldn't be restored. Nothing was changed.	Não foi possível restaur
 No open windows	Nenhuma janela aberta
 Open window	Janela aberta
 Open windows	Janelas abertas
+Apps	Aplicativos
+No app by that name	Nenhum aplicativo com esse nome
+Type to find an app	Digite para encontrar um aplicativo

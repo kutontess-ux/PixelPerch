@@ -42,6 +42,7 @@ use crate::render::device::RenderDevice;
 use crate::render::island::IslandVisual;
 use crate::search::panel::SearchAction;
 use crate::taskbar::{self, clock};
+use crate::launcher::LaunchAction;
 use crate::switcher::WindowAction;
 use crate::tools::{self, News, capture, picker::{self, Picked, Picker}};
 use crate::ui::hit::{Action, HitRegion, drag_action, drag_out, hit_test};
@@ -145,6 +146,8 @@ const FADE_IN_DELAY_MS: i64 = 90;
 /// Opens the tab with the open windows. Not in config.toml: the author's PixelPerch turns
 /// down a file with words it doesn't know.
 const WINDOWS_KEY: &str = "ctrl+alt+space";
+/// The same for the tab with the PC's apps.
+const APPS_KEY: &str = "ctrl+alt+`";
 
 pub struct App {
     pub cfg: ConfigHolder,
@@ -424,6 +427,7 @@ fn idle_fit_scaled(w: f32, tw: f32, dw: f32, mark: f32, gap: f32, pad: f32) -> (
 fn make_panel(id: PanelId, tx: &EventSender) -> Box<dyn Panel> {
     match id {
         PanelId::Windows => Box::new(crate::switcher::SwitcherPanel::default()),
+        PanelId::Apps => Box::new(crate::launcher::LauncherPanel::default()),
         PanelId::Music => Box::new(MusicPanel::new(tx.clone())),
         PanelId::Ai => Box::new(crate::ai::panel::AiPanel::default()),
         PanelId::Calendar => Box::new(crate::calendar::panel::CalendarPanel::new(tx)),
@@ -467,6 +471,10 @@ fn panel_ids(cfg: &Config) -> Vec<PanelId> {
     // Not among the settings' tabs: the author's PixelPerch has no such name.
     if !order.contains(&PanelId::Windows) {
         order.insert(0, PanelId::Windows);
+    }
+    if !order.contains(&PanelId::Apps) {
+        let next = order.iter().position(|id| *id == PanelId::Windows).map_or(0, |i| i + 1);
+        order.insert(next, PanelId::Apps);
     }
     order
 }
@@ -684,6 +692,7 @@ impl App {
                 Job::Screenshot if has(PanelId::Tools) => self.cfg.current.screenshots.key,
                 Job::ToggleIsland => self.cfg.current.island.key,
                 Job::Windows => Hotkey::parse(WINDOWS_KEY).unwrap_or_default(),
+                Job::Apps => Hotkey::parse(APPS_KEY).unwrap_or_default(),
                 _ => Default::default(),
             };
             if !self.hotkeys.set(hwnd, job, key) {
@@ -722,6 +731,13 @@ impl App {
     fn next_window(&mut self) {
         if self.show_tab(PanelId::Windows) {
             self.panel_action(&Action::Windows(WindowAction::Key));
+        }
+    }
+
+    /// The same with the PC's apps.
+    fn next_app(&mut self) {
+        if self.show_tab(PanelId::Apps) {
+            self.panel_action(&Action::Apps(LaunchAction::Key));
         }
     }
 
@@ -2460,6 +2476,7 @@ impl App {
                     Some(Job::Screenshot) => self.take_shot(false),
                     Some(Job::ToggleIsland) if self.picker.is_none() => self.toggle_island(),
                     Some(Job::Windows) if self.picker.is_none() => self.next_window(),
+                    Some(Job::Apps) if self.picker.is_none() => self.next_app(),
                     _ => {}
                 }
                 Some(LRESULT(0))

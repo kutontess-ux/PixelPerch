@@ -774,3 +774,6 @@ The backup couldn't be restored. Nothing was changed.	לא ניתן היה לש�
 No open windows	אין חלונות פתוחים
 Open window	חלון פתוח
 Open windows	חלונות פתוחים
+Apps	אפליקציות
+No app by that name	אין אפליקציה בשם הזה
+Type to find an app	הקלידו כדי למצוא אפליקציה

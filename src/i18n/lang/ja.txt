@@ -773,3 +773,6 @@ The backup couldn't be restored. Nothing was changed.	バックアップを復�
 No open windows	開いているウィンドウはありません
 Open window	開いているウィンドウ
 Open windows	開いているウィンドウ
+Apps	アプリ
+No app by that name	その名前のアプリはありません
+Type to find an app	入力してアプリを検索

@@ -14,6 +14,8 @@ use crate::ui::painter::Painter;
 pub enum PanelId {
     /// The open windows; always there, first unless dragged elsewhere.
     Windows,
+    /// The PC's apps, to open one; always there, next to the windows.
+    Apps,
     Music,
     Ai,
     Calendar,
@@ -35,6 +37,7 @@ impl PanelId {
     pub fn config_name(self) -> &'static str {
         match self {
             PanelId::Windows => "windows",
+            PanelId::Apps => "apps",
             PanelId::Music => "music",
             PanelId::Ai => "ai",
             PanelId::Calendar => "calendar",
@@ -56,6 +59,7 @@ impl PanelId {
     pub fn from_config_name(s: &str) -> Option<PanelId> {
         match s.to_ascii_lowercase().as_str() {
             "windows" => Some(PanelId::Windows),
+            "apps" => Some(PanelId::Apps),
             "music" => Some(PanelId::Music),
             "ai" => Some(PanelId::Ai),
             "calendar" => Some(PanelId::Calendar),
@@ -79,6 +83,7 @@ impl PanelId {
     pub fn title(self) -> &'static str {
         match self {
             PanelId::Windows => k!("Open windows"),
+            PanelId::Apps => k!("Apps"),
             PanelId::Music => k!("Music"),
             PanelId::Ai => k!("AI"),
             PanelId::Calendar => k!("Calendar"),
@@ -101,6 +106,7 @@ impl PanelId {
     pub fn glyph(self) -> char {
         match self {
             PanelId::Windows => '\u{E7C4}',
+            PanelId::Apps => '\u{E71D}',
             PanelId::Music => '\u{E8D6}',
             PanelId::Ai => '\u{E99A}',
             PanelId::Calendar => '\u{E787}',

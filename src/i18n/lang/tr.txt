@@ -773,3 +773,6 @@ The backup couldn't be restored. Nothing was changed.	Yedek geri yüklenemedi. H
 No open windows	Açık pencere yok
 Open window	Açık pencere
 Open windows	Açık pencereler
+Apps	Uygulamalar
+No app by that name	Bu adda uygulama yok
+Type to find an app	Uygulama bulmak için yazın

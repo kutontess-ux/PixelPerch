@@ -17,9 +17,10 @@ pub enum Job {
     Screenshot = 2,
     ToggleIsland = 3,
     Windows = 4,
+    Apps = 5,
 }
 
-pub const JOBS: [Job; 4] = [Job::Search, Job::Screenshot, Job::ToggleIsland, Job::Windows];
+pub const JOBS: [Job; 5] = [Job::Search, Job::Screenshot, Job::ToggleIsland, Job::Windows, Job::Apps];
 
 impl Job {
     pub fn from_id(id: usize) -> Option<Job> {

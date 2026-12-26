@@ -773,3 +773,6 @@ The backup couldn't be restored. Nothing was changed.	बैकअप पुन�
 No open windows	कोई खुली विंडो नहीं
 Open window	खुली विंडो
 Open windows	खुली विंडो
+Apps	ऐप्स
+No app by that name	इस नाम का कोई ऐप नहीं
+Type to find an app	ऐप खोजने के लिए टाइप करें

@@ -773,3 +773,6 @@ The backup couldn't be restored. Nothing was changed.	Không thể khôi phục 
 No open windows	Không có cửa sổ nào đang mở
 Open window	Cửa sổ đang mở
 Open windows	Cửa sổ đang mở
+Apps	Ứng dụng
+No app by that name	Không có ứng dụng tên này
+Type to find an app	Gõ để tìm ứng dụng

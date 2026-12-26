@@ -10,6 +10,7 @@ pub enum Action {
     /// Put the fetched update in place.
     Update,
     Windows(crate::switcher::WindowAction),
+    Apps(crate::launcher::LaunchAction),
     Music(crate::music::MusicAction),
     /// While dragging a seek bar: the fraction under the pointer.
     SeekPreview(f32),

@@ -773,3 +773,6 @@ The backup couldn't be restored. Nothing was changed.	Die Sicherung konnte nicht
 No open windows	Keine offenen Fenster
 Open window	Offenes Fenster
 Open windows	Offene Fenster
+Apps	Apps
+No app by that name	Keine App mit diesem Namen
+Type to find an app	Tippen, um eine App zu finden

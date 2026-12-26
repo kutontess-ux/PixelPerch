@@ -773,3 +773,6 @@ The backup couldn't be restored. Nothing was changed.	No se pudo restaurar la co
 No open windows	No hay ventanas abiertas
 Open window	Ventana abierta
 Open windows	Ventanas abiertas
+Apps	Aplicaciones
+No app by that name	Ninguna aplicación con ese nombre
+Type to find an app	Escribe para buscar una aplicación

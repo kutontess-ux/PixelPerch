@@ -773,3 +773,6 @@ The backup couldn't be restored. Nothing was changed.	Не удалось вос
 No open windows	Нет открытых окон
 Open window	Открытое окно
 Open windows	Открытые окна
+Apps	Приложения
+No app by that name	Нет приложения с таким именем
+Type to find an app	Введите название приложения
