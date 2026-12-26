@@ -1638,6 +1638,20 @@ impl App {
         self.glide_request();
     }
 
+    /// Whether the open tab had a use for a right-click there.
+    fn right_click(&mut self, lparam: LPARAM) -> bool {
+        if self.size != SizeClass::Expanded {
+            return false;
+        }
+        let (x, y) = self.dip_from_lparam(lparam);
+        let Some(action) = hit_test(&self.hits, x, y).map(|h| h.action.clone()) else { return false };
+        let used = self.with_active(|p, _| p.on_right_click(&action));
+        if used {
+            self.redraw();
+        }
+        used
+    }
+
     pub fn on_event(&mut self, e: AppEvent) {
         taskbar::on_event(&e);
         // The Quick Controls tab shows these too.
@@ -2738,7 +2752,9 @@ impl App {
             }
             // The tray icon's menu, also when that icon is hidden (#22).
             WM_RBUTTONUP => {
-                self.show_app_menu();
+                if !self.right_click(lparam) {
+                    self.show_app_menu();
+                }
                 Some(LRESULT(0))
             }
             WM_APP_TRAY => {

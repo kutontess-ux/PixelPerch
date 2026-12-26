@@ -638,7 +638,7 @@ Turn auto-hide on
 Turn off an app's banners in Windows to see it only here
 Turn on location for desktop apps to see networks
 Turn on the color filter shortcut in Settings once
-Type to find an app
+Type to find an app, right-click to pin it
 Type your town to see it here
 Typing
 Under the record: the apps' icons, without their names

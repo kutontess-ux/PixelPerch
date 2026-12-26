@@ -177,6 +177,10 @@ pub trait Panel {
     fn draw(&mut self, p: &mut Painter, area: RectF, hits: &mut Vec<HitRegion>);
     fn on_action(&mut self, a: &Action, ctx: &mut Ctx) -> bool;
     fn on_event(&mut self, e: &AppEvent, ctx: &mut Ctx) -> bool;
+    /// A right-click on what has this action; false: the app's menu opens.
+    fn on_right_click(&mut self, _a: &Action) -> bool {
+        false
+    }
     fn strip_indicator(&self) -> Option<StripIndicator> {
         None
     }

@@ -83,9 +83,9 @@ impl Carousel {
 
     /// Draws the `n` icons in `area` with `title` below, leaving `under` for
     /// a line of the caller's; returns where that goes. `picture` draws one
-    /// icon, `open` is what a click on it does.
+    /// icon, `open` is what a click on it does and `beside` one next to them all.
     #[allow(clippy::too_many_arguments)]
-    pub fn draw(&mut self, p: &mut Painter, area: RectF, n: usize, title: &str, under: f32, hits: &mut Vec<HitRegion>, picture: impl Fn(&mut Painter, usize, RectF), open: impl Fn(usize) -> Action) -> RectF {
+    pub fn draw(&mut self, p: &mut Painter, area: RectF, n: usize, title: &str, under: f32, hits: &mut Vec<HitRegion>, picture: impl Fn(&mut Painter, usize, RectF), open: impl Fn(usize) -> Action, beside: Action) -> RectF {
         if let Some(t) = self.since {
             // A late frame doesn't jump.
             let dt = t.elapsed().as_secs_f32().min(0.05);
@@ -95,8 +95,7 @@ impl Carousel {
         let text = p.theme.text;
         let middle = area.x + area.w / 2.0;
         let line = area.y + (area.h - PLATE - TITLE_GAP - TITLE_H - under) / 2.0 + PLATE / 2.0;
-        // Anywhere beside the icons goes to the one in the middle.
-        hits.push(HitRegion { rect: area, action: open(self.index(n)), drag: false });
+        hits.push(HitRegion { rect: area, action: beside, drag: false });
         let square = |x: f32, side: f32| RectF { x: x - side / 2.0, y: line - side / 2.0, w: side, h: side };
         p.round_rect(square(middle, PLATE), PLATE_R, Rgba(text.0, text.1, text.2, 0x26));
         p.push_clip(area);

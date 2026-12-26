@@ -775,4 +775,4 @@ Open window	Janela aberta
 Open windows	Janelas abertas
 Apps	Aplicativos
 No app by that name	Nenhum aplicativo com esse nome
-Type to find an app	Digite para encontrar um aplicativo
+Type to find an app, right-click to pin it	Digite para buscar, clique direito para fixar

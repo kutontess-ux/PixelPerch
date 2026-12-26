@@ -775,4 +775,4 @@ Open window	Ventana abierta
 Open windows	Ventanas abiertas
 Apps	Aplicaciones
 No app by that name	Ninguna aplicación con ese nombre
-Type to find an app	Escribe para buscar una aplicación
+Type to find an app, right-click to pin it	Escribe para buscar, clic derecho para anclar

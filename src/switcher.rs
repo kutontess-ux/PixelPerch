@@ -102,7 +102,10 @@ impl Panel for SwitcherPanel {
             Some(b) => p.scaled_image(&b, at),
             None => p.icon(APP_GLYPH, at, at.w * 0.7, text),
         };
-        self.row.draw(p, area, items.len(), title, 0.0, hits, picture, |i| Action::Windows(WindowAction::Open(i)));
+        let open = |i| Action::Windows(WindowAction::Open(i));
+        // Anywhere beside the icons goes to the one in the middle.
+        let beside = open(self.row.index(items.len()));
+        self.row.draw(p, area, items.len(), title, 0.0, hits, picture, open, beside);
     }
 
     fn on_action(&mut self, a: &Action, ctx: &mut Ctx) -> bool {

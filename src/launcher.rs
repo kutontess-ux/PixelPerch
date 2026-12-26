@@ -1,6 +1,7 @@
 //! The PC's apps as a row of icons in the island, like the open windows
-//! (switcher.rs): the most used come first, then the others by name; what is
-//! typed narrows the row down, and a click or Enter opens the app.
+//! (switcher.rs): the pinned ones come first, then the most used, then the
+//! others by name; what is typed narrows the row down, a click or Enter opens
+//! the app and a right-click pins it.
 
 mod usage;
 
@@ -10,6 +11,7 @@ use std::collections::HashMap;
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_DOWN, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RIGHT, VK_TAB, VK_UP};
 
+use crate::config::Rgba;
 use crate::events::AppEvent;
 use crate::i18n::tr;
 use crate::layout::RectF;
@@ -28,6 +30,7 @@ const TYPED_H: f32 = 22.0;
 const MOST_TYPED: usize = 40;
 /// Page Up and Page Down.
 const PAGE: i32 = 5;
+const PIN_GLYPH: char = '\u{E840}';
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum LaunchAction {
@@ -36,6 +39,8 @@ pub enum LaunchAction {
     /// Take the keyboard to type.
     Type,
     Open(usize),
+    /// The one in the middle: clicked beside the icons.
+    OpenChosen,
 }
 
 #[derive(Default)]
@@ -44,6 +49,8 @@ pub struct LauncherPanel {
     open: bool,
     /// Every app, in the row's order.
     all: Vec<AppItem>,
+    /// See `usage::pins`.
+    pins: Vec<String>,
     /// The ones that fit what is typed.
     shown: Vec<AppItem>,
     typed: String,
@@ -60,11 +67,37 @@ fn is_app(a: &AppItem) -> bool {
     !(id.starts_with("http:") || id.starts_with("https:") || papers.iter().any(|p| id.ends_with(p)) || name.contains("uninstall") || name.starts_with("go cai dat"))
 }
 
-/// The most used first, then by name.
-fn in_order(mut apps: Vec<AppItem>, used: &HashMap<String, u32>) -> Vec<AppItem> {
-    apps.retain(is_app);
-    apps.sort_by_cached_key(|a| (Reverse(usage::of(a, used)), fold(&a.name)));
+/// The pinned ones first, then the most used, then by name.
+fn in_order(mut apps: Vec<AppItem>, used: &HashMap<String, u32>, pins: &[String]) -> Vec<AppItem> {
+    apps.retain(|a| is_app(a) || pin_of(a, pins).is_some());
+    apps.sort_by_cached_key(|a| (pin_of(a, pins).unwrap_or(usize::MAX), Reverse(usage::of(a, used)), fold(&a.name)));
     apps
+}
+
+fn pin_of(a: &AppItem, pins: &[String]) -> Option<usize> {
+    let id = a.id.to_lowercase();
+    pins.iter().position(|p| *p == id)
+}
+
+/// `pins` with `a` as the last, or without it if it was there.
+fn turned(pins: &[String], a: &AppItem) -> Vec<String> {
+    let mut out = pins.to_vec();
+    match pin_of(a, pins) {
+        Some(i) => {
+            out.remove(i);
+        }
+        None => out.push(a.id.to_lowercase()),
+    }
+    out
+}
+
+/// The mark on a pinned app's icon at `at`.
+fn draw_pin(p: &mut Painter, at: RectF) {
+    let c = p.theme.text;
+    let on = if u32::from(c.0) + u32::from(c.1) + u32::from(c.2) > 380 { Rgba(0x20, 0x20, 0x20, 0xFF) } else { Rgba(0xFF, 0xFF, 0xFF, 0xFF) };
+    let (r, x, y) = (at.w * 0.16, at.x + at.w * 0.94, at.y + at.w * 0.06);
+    p.circle(x, y, r, Rgba(c.0, c.1, c.2, 0xFF));
+    p.icon(PIN_GLYPH, RectF { x: x - r, y: y - r, w: 2.0 * r, h: 2.0 * r }, r * 1.15, on);
 }
 
 /// The apps that fit `typed`, the best first and otherwise as they were.
@@ -87,6 +120,13 @@ impl LauncherPanel {
         self.row.stand_at(0);
     }
 
+    /// Puts the pinned ones in front and stands at `app`, wherever it went.
+    fn follow(&mut self, app: &AppItem, used: &HashMap<String, u32>) {
+        self.all = in_order(std::mem::take(&mut self.all), used, &self.pins);
+        self.shown = fitting(&self.all, &self.typed);
+        self.row.stand_at(self.shown.iter().position(|a| a.id == app.id).unwrap_or(0));
+    }
+
     fn open_app(&mut self, i: usize, ctx: &Ctx) {
         let Some(app) = self.shown.get(i) else { return };
         // The keyboard goes to the app, not back to the window before.
@@ -106,7 +146,8 @@ impl Panel for LauncherPanel {
         app_icons::start(ctx.tx.clone());
         self.open = true;
         self.typed.clear();
-        self.all = in_order(std::mem::take(&mut self.all), &usage::read());
+        self.pins = usage::pins();
+        self.all = in_order(std::mem::take(&mut self.all), &usage::read(), &self.pins);
         self.refill();
         // What was installed or removed since comes in a moment.
         self.shell.get_or_insert_with(|| Shell::start(ctx.tx.clone())).apps();
@@ -123,12 +164,17 @@ impl Panel for LauncherPanel {
         let (text, subtext) = (p.theme.text, p.theme.subtext);
         let plain = TextStyle { size: 12.0, color: subtext, align: Align::Center, ellipsis: true, ..TextStyle::default() };
         let line = if let Some(app) = self.shown.get(self.row.index(self.shown.len())) {
-            let (shown, drawn) = (&self.shown, &self.drawn);
-            let picture = |p: &mut Painter, i: usize, at: RectF| match drawn.get(i).cloned().or_else(|| app_icons::get(&shown[i].id)) {
-                Some(b) => p.scaled_image(&b, at),
-                None => p.icon(APP_GLYPH, at, at.w * 0.7, text),
+            let (shown, drawn, pins) = (&self.shown, &self.drawn, &self.pins);
+            let picture = |p: &mut Painter, i: usize, at: RectF| {
+                match drawn.get(i).cloned().or_else(|| app_icons::get(&shown[i].id)) {
+                    Some(b) => p.scaled_image(&b, at),
+                    None => p.icon(APP_GLYPH, at, at.w * 0.7, text),
+                }
+                if pin_of(&shown[i], pins).is_some() {
+                    draw_pin(p, at);
+                }
             };
-            self.row.draw(p, area, shown.len(), &app.name, TYPED_H, hits, picture, |i| Action::Apps(LaunchAction::Open(i)))
+            self.row.draw(p, area, shown.len(), &app.name, TYPED_H, hits, picture, |i| Action::Apps(LaunchAction::Open(i)), Action::Apps(LaunchAction::OpenChosen))
         } else {
             if !self.all.is_empty() {
                 p.text(tr("No app by that name"), RectF { h: area.h - TYPED_H, ..area }, &TextStyle { size: 13.0, ..plain.clone() });
@@ -136,7 +182,7 @@ impl Panel for LauncherPanel {
             RectF { x: area.x + 24.0, y: area.y + area.h - TYPED_H, w: area.w - 48.0, h: TYPED_H }
         };
         if self.typed.is_empty() {
-            p.text(tr("Type to find an app"), line, &plain);
+            p.text(tr("Type to find an app, right-click to pin it"), line, &plain);
         } else {
             p.text(&format!("{}|", self.typed), line, &TextStyle { color: text, ..plain });
         }
@@ -149,7 +195,17 @@ impl Panel for LauncherPanel {
             LaunchAction::Key if self.keys.has_keyboard() => return self.row.step(1, self.shown.len()),
             LaunchAction::Key | LaunchAction::Type => self.keys.focus(ctx.hwnd),
             LaunchAction::Open(i) => self.open_app(*i, ctx),
+            LaunchAction::OpenChosen => self.open_app(self.row.index(self.shown.len()), ctx),
         }
+        true
+    }
+
+    fn on_right_click(&mut self, a: &Action) -> bool {
+        let Action::Apps(LaunchAction::Open(i)) = a else { return false };
+        let Some(app) = self.shown.get(*i).cloned() else { return false };
+        self.pins = turned(&self.pins, &app);
+        usage::keep_pins(&self.pins);
+        self.follow(&app, &usage::read());
         true
     }
 
@@ -157,7 +213,7 @@ impl Panel for LauncherPanel {
         // Search asks for the same list.
         let AppEvent::Search(News::Apps(list)) = e else { return false };
         let untouched = self.typed.is_empty() && self.row.index(self.shown.len()) == 0;
-        self.all = in_order(list.clone(), &usage::read());
+        self.all = in_order(list.clone(), &usage::read(), &self.pins);
         if self.open && (self.shown.is_empty() || untouched) {
             self.refill();
         }
@@ -211,7 +267,6 @@ impl Panel for LauncherPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Rgba;
 
     fn app(name: &str, id: &str) -> AppItem {
         AppItem { name: name.into(), id: id.into() }
@@ -233,7 +288,35 @@ mod tests {
             app("Google Chrome", "Chrome"),
         ];
         let used = HashMap::from([("chrome".to_string(), 90), ("com.vng.zalo".to_string(), 7)]);
-        assert_eq!(names(&in_order(apps, &used)), ["Google Chrome", "Zalo", "Ảnh", "Bộ đếm"]);
+        assert_eq!(names(&in_order(apps, &used, &[])), ["Google Chrome", "Zalo", "Ảnh", "Bộ đếm"]);
+    }
+
+    #[test]
+    fn pinned_apps_stay_in_front_in_the_order_they_were_pinned() {
+        let (zalo, clock, chrome) = (app("Zalo", "com.vng.zalo"), app("Clock", "Clock!App"), app("Google Chrome", "Chrome"));
+        let used = HashMap::from([("chrome".to_string(), 90)]);
+        let mut s = LauncherPanel { all: in_order(vec![zalo.clone(), clock.clone(), chrome.clone()], &used, &[]), ..Default::default() };
+        s.refill();
+        assert_eq!(names(&s.shown), ["Google Chrome", "Clock", "Zalo"]);
+        for a in [&zalo, &clock] {
+            s.pins = turned(&s.pins, a);
+            s.follow(a, &used);
+            assert_eq!(s.shown[s.row.index(3)].name, a.name, "the row goes along");
+        }
+        assert_eq!(names(&s.shown), ["Zalo", "Clock", "Google Chrome"]);
+        s.pins = turned(&s.pins, &zalo);
+        s.follow(&zalo, &used);
+        assert_eq!(names(&s.shown), ["Clock", "Google Chrome", "Zalo"]);
+        // One that is gone from the PC takes no place.
+        assert_eq!(names(&in_order(vec![chrome, clock], &used, &["gone".into(), "clock!app".into()])), ["Clock", "Google Chrome"]);
+    }
+
+    #[test]
+    fn a_right_click_beside_the_icons_opens_the_menu_instead() {
+        let mut s = LauncherPanel::default();
+        for a in [LaunchAction::OpenChosen, LaunchAction::Type, LaunchAction::Open(0)] {
+            assert!(!s.on_right_click(&Action::Apps(a)), "nothing there to pin");
+        }
     }
 
     #[test]
@@ -252,6 +335,7 @@ mod tests {
         let mut s = LauncherPanel { all: ["Google Chrome", "Zalo", "Premiere Pro", "File Explorer", "Spotify", "Claude"].iter().map(|n| app(n, n)).collect(), ..Default::default() };
         s.refill();
         s.row.stand_at(1);
+        s.pins = vec!["zalo".into(), "premiere pro".into()];
         for (name, typed) in [("launcher", ""), ("launcher-typed", "zal")] {
             s.typed = typed.into();
             let mut hits = Vec::new();
@@ -266,6 +350,7 @@ mod tests {
             let under = |x: f32, y: f32| crate::ui::hit::hit_test(&hits, x, y).map(|h| h.action.clone());
             assert_eq!(under(260.0, 130.0), Some(Action::Apps(LaunchAction::Open(1))));
             assert_eq!(under(260.0 + crate::ui::carousel::STEP, 130.0), Some(Action::Apps(LaunchAction::Open(2))));
+            assert_eq!(under(30.0, 60.0), Some(Action::Apps(LaunchAction::OpenChosen)));
             let line = hits.iter().find(|h| h.action == Action::Apps(LaunchAction::Type)).unwrap().rect;
             assert_eq!(under(line.x + 5.0, line.y + 5.0), Some(Action::Apps(LaunchAction::Type)));
             assert!(line.y + line.h <= 290.0);

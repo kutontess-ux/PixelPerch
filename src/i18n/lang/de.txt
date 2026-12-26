@@ -775,4 +775,4 @@ Open window	Offenes Fenster
 Open windows	Offene Fenster
 Apps	Apps
 No app by that name	Keine App mit diesem Namen
-Type to find an app	Tippen, um eine App zu finden
+Type to find an app, right-click to pin it	Tippen zum Suchen, Rechtsklick zum Anheften

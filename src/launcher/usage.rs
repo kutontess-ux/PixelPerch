@@ -20,6 +20,7 @@ use crate::search::fold::fold;
 const LISTS: [&str; 2] = ["{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}", "{F4E57C4B-2036-45F0-A9AB-443BCFE33D9F}"];
 
 const FILE: &str = "launcher.json";
+const PINS: &str = "launcher-pins.json";
 /// What one start counts against a minute of use.
 const A_START: u32 = 10;
 
@@ -79,6 +80,17 @@ pub fn opened(id: &str) {
     *all.entry(id.to_lowercase()).or_insert(0) += 1;
     if let Err(e) = kept::save(&file, &all) {
         log::debug(&format!("keeping what was opened failed: {e}"));
+    }
+}
+
+/// The apps kept in front, by id in small letters, in the order they were pinned.
+pub fn pins() -> Vec<String> {
+    kept::load(&data_dir().join(PINS))
+}
+
+pub fn keep_pins(pins: &Vec<String>) {
+    if let Err(e) = kept::save(&data_dir().join(PINS), pins) {
+        log::debug(&format!("keeping the pinned apps failed: {e}"));
     }
 }
 
@@ -175,7 +187,7 @@ mod tests {
             let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
         }
         let apps: Vec<AppItem> = crate::search::shell::app_list().into_iter().map(|(name, id)| AppItem { name, id }).collect();
-        let shown = super::super::in_order(apps.clone(), &used);
+        let shown = super::super::in_order(apps.clone(), &used, &[]);
         println!("{} apps, {} shown, {} of them used before", apps.len(), shown.len(), shown.iter().filter(|a| of(a, &used) > 0).count());
     }
 }

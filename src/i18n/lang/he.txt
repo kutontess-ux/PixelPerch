@@ -776,4 +776,4 @@ Open window	חלון פתוח
 Open windows	חלונות פתוחים
 Apps	אפליקציות
 No app by that name	אין אפליקציה בשם הזה
-Type to find an app	הקלידו כדי למצוא אפליקציה
+Type to find an app, right-click to pin it	הקלידו לחיפוש, לחיצה ימנית להצמדה

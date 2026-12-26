@@ -775,4 +775,4 @@ Open window	已打开的窗口
 Open windows	已打开的窗口
 Apps	应用
 No app by that name	没有这个名称的应用
-Type to find an app	输入以查找应用
+Type to find an app, right-click to pin it	输入以查找，右键单击以固定

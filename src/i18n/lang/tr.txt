@@ -775,4 +775,4 @@ Open window	Açık pencere
 Open windows	Açık pencereler
 Apps	Uygulamalar
 No app by that name	Bu adda uygulama yok
-Type to find an app	Uygulama bulmak için yazın
+Type to find an app, right-click to pin it	Aramak için yazın, sabitlemek için sağ tıklayın

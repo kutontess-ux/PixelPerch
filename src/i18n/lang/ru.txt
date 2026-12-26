@@ -775,4 +775,4 @@ Open window	Открытое окно
 Open windows	Открытые окна
 Apps	Приложения
 No app by that name	Нет приложения с таким именем
-Type to find an app	Введите название приложения
+Type to find an app, right-click to pin it	Введите для поиска, правый клик — закрепить

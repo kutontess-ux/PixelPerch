@@ -775,4 +775,4 @@ Open window	खुली विंडो
 Open windows	खुली विंडो
 Apps	ऐप्स
 No app by that name	इस नाम का कोई ऐप नहीं
-Type to find an app	ऐप खोजने के लिए टाइप करें
+Type to find an app, right-click to pin it	खोजने के लिए टाइप करें, पिन करने के लिए राइट-क्लिक करें

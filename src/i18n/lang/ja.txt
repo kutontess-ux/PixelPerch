@@ -775,4 +775,4 @@ Open window	開いているウィンドウ
 Open windows	開いているウィンドウ
 Apps	アプリ
 No app by that name	その名前のアプリはありません
-Type to find an app	入力してアプリを検索
+Type to find an app, right-click to pin it	入力して検索、右クリックでピン留め

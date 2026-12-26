@@ -775,4 +775,4 @@ Open window	Cửa sổ đang mở
 Open windows	Cửa sổ đang mở
 Apps	Ứng dụng
 No app by that name	Không có ứng dụng tên này
-Type to find an app	Gõ để tìm ứng dụng
+Type to find an app, right-click to pin it	Gõ để tìm, chuột phải để ghim
