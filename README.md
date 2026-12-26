@@ -1,3 +1,16 @@
+> [!NOTE]
+> **An unofficial fork.** This branch is [Rover1218's PixelPerch](https://github.com/Rover1218/PixelPerch) 1.4.0
+> with a few additions. The download links below are the author's own version, without them;
+> to get them, [build this branch yourself](#build-it-yourself). The app's **Update** button puts the author's version back.
+>
+> **Bản sửa không chính thức** từ PixelPerch 1.4.0 của Rover1218. Các link tải bên dưới là bản của tác giả,
+> chưa có các phần thêm này; muốn dùng thì tự build nhánh này.
+>
+> - **Open windows:** a row of icons in the island; roll the wheel, click to go there (Ctrl+Alt+Space).
+> - **Apps:** the same row for the PC's apps, the most used first. Type to find one, right-click to pin it (Ctrl+Alt+`).
+> - **Search:** Vietnamese typing with UniKey works, accents can be left out, files on every drive are found, and a slip is forgiven.
+> - **Notifications:** an arrow unfolds long ones, and new ones make a soft sound that can be switched off.
+
 <div align="center">
 
 <img src="package/content/Assets/logo.png" width="88" alt="PixelPerch's logo">
