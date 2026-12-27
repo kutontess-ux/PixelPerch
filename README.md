@@ -1,15 +1,18 @@
 > [!NOTE]
-> **An unofficial fork.** This branch is [Rover1218's PixelPerch](https://github.com/Rover1218/PixelPerch) 1.4.0
-> with a few additions. The download links below are the author's own version, without them;
-> to get them, [build this branch yourself](#build-it-yourself). The app's **Update** button puts the author's version back.
+> **An unofficial fork.** This is [Rover1218's PixelPerch](https://github.com/Rover1218/PixelPerch) 1.4.0
+> with a few additions:
+> **[⬇ Download this version](https://github.com/kutontess-ux/PixelPerch/releases/latest/download/PixelPerch-Setup.exe)** (Windows 10 and 11, x64).
+> The other download links on this page are the author's own version, without the additions,
+> and the app's **Update** button puts the author's version back.
+> Please report problems with this version [here](https://github.com/kutontess-ux/PixelPerch), not to the author.
 >
-> **Bản sửa không chính thức** từ PixelPerch 1.4.0 của Rover1218. Các link tải bên dưới là bản của tác giả,
-> chưa có các phần thêm này; muốn dùng thì tự build nhánh này.
+> **Bản sửa không chính thức** từ PixelPerch 1.4.0 của Rover1218, thêm vài tính năng bên dưới. Tải bằng link phía trên.
+> Các link tải khác trong trang là bản của tác giả, chưa có các phần này. Bấm **Cập nhật** trong app sẽ đưa về bản của tác giả.
 >
-> - **Open windows:** a row of icons in the island; roll the wheel, click to go there (Ctrl+Alt+Space).
-> - **Apps:** the same row for the PC's apps, the most used first. Type to find one, right-click to pin it (Ctrl+Alt+`).
-> - **Search:** Vietnamese typing with UniKey works, accents can be left out, files on every drive are found, and a slip is forgiven.
-> - **Notifications:** an arrow unfolds long ones, and new ones make a soft sound that can be switched off.
+> - **Open windows / Cửa sổ đang mở:** a row of icons in the island; roll the wheel, click to go there (Ctrl+Alt+Space).
+> - **Apps / Mở ứng dụng:** the same row for the PC's apps, the most used first. Type to find one, right-click to pin it (Ctrl+Alt+`).
+> - **Search / Tìm kiếm:** Vietnamese typing with UniKey works, accents can be left out, files on every drive are found, and a slip is forgiven.
+> - **Notifications / Thông báo:** an arrow unfolds long ones, and new ones make a soft sound that can be switched off.
 
 <div align="center">
 
